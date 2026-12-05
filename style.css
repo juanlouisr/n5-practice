@@ -225,6 +225,7 @@ rt { font-size: max(.5em, 9px); font-weight: 400; color: var(--muted); letter-sp
 /* 発話表現: the booklet's picture, described in words */
 .scene { margin: 0; display: grid; gap: 6px; background: var(--sheet); border: 1px dashed var(--rule); border-radius: var(--radius); padding: 14px 16px; }
 .scene p { margin: 0; font-family: var(--font-text); font-size: 18px; line-height: 2; }
+.scene p.trans { font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
 .subq h3 { font-weight: 500; font-family: var(--font-text); font-size: 18px; }
 
 /* Listening */
@@ -307,7 +308,9 @@ table.data td.num, table.data th.num { text-align: right; font-family: var(--fon
 .tile b small, .score-row .num small { font-size: 13px; color: var(--muted); }
 .panel h2 { margin: 0; font-size: 18px; }
 .panel h3 { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
-.score-row { display: grid; grid-template-columns: 4.5em 1fr 4.2em; align-items: center; gap: 10px; }
+/* Wide enough for 言語知識・読解 and 文字・語彙 on one line, and for "120/120". */
+.score-row { display: grid; grid-template-columns: 7.2em 1fr 5em; align-items: center; gap: 10px; }
+.score-row .jp-label { white-space: nowrap; }
 .score-row .num { text-align: right; font: 500 18px var(--font-num); }
 .track { position: relative; height: 12px; border-radius: 6px; background: var(--rule); }
 .track i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--accent); }
