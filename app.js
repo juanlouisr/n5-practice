@@ -64,7 +64,7 @@ function saveStore() {
 }
 function settings() {
   return Object.assign({
-    mode: "practice", speed: 1, examDate: "2027-07-04", key: "",
+    mode: "practice", speed: 1, examDate: "2026-12-06", key: "",
     textModel: "gemini-3.8-flash", ttsModel: "gemini-3.8-flash-tts",
     custom: { lr: 20, listening: 10, minutes: 30, exam: true, minutesSet: false }, theme: "system",
     textSize: 1, textFont: "mincho", furigana: true, furiBefore: true, translate: true,
