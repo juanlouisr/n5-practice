@@ -25,8 +25,10 @@ between phrases.
 - **Practice** shows the answer and explanations after each question. In listening you can
   replay and slow down; after you answer, the transcript appears with English, and tapping
   a line replays it.
-- **Exam** (on each section) and **Mock test** (laid out like the real paper: 43 言語知識・読解
-  questions in 60 minutes, and 24 聴解 questions) work like the real test: change your
+- **Exam** (on each section) and **Mock test** (laid out like the real paper, each section
+  on its real clock: 言語知識（文字・語彙） 20 minutes, 言語知識（文法）・読解 40, 聴解 30;
+  **Full test** runs all three back to back with a break between, and a section can't be
+  reopened once handed in) work like the real test: change your
   answers until you submit, results only at the end, a time limit, and listening plays each
   item once. Results show an estimated JLPT score for the two scored sections:
   言語知識・読解 out of 120 and 聴解 out of 60. The N5 pass mark is 80 of 180, with at least

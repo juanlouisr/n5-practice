@@ -38,10 +38,14 @@ const passRule = () => `pass: ${PASS.total}, with ${Object.keys(PAPER).map((p) =
 // The real paper gives 20 minutes to 21 vocabulary questions and 40 to 22 grammar and reading
 // questions: about 84 seconds a question over both. Listening runs on the audio.
 const PART_SECS = { lr: 84, listening: 0 };
-const MOCKS = {
-  lang: { jp: "言語知識・読解", parts: { lr: 43 } },
-  listen: { jp: "聴解", parts: { listening: 24 } },
-};
+// The real paper's timed sections, in order. A mock test of one section runs on that section's
+// clock; the full test runs them back to back, each on its own clock, with a break between.
+const SEGMENTS = [
+  { key: "moji", jp: "言語知識（文字・語彙）", min: 20, sections: ["vocab"] },
+  { key: "bunpou", jp: "言語知識（文法）・読解", min: 40, sections: ["grammar", "reading"] },
+  { key: "listen", jp: "聴解", min: 30, sections: ["listening"] },
+];
+const FULL_PAPER = Object.fromEntries(Object.entries(PAPER).map(([p, b]) => [p, b.reduce((s, x) => s + x[2], 0)]));
 
 let units = [];      // bank items plus live-generated ones
 let patterns = [];   // grammar pattern names, for live generation
@@ -372,14 +376,16 @@ let screen = "home";
 function setScreen(name) {
   screen = name;
   backBtn.hidden = name === "home";
-  themeBtn.hidden = name === "run" || name === "sheet";  // the timer needs the room on a phone
+  themeBtn.hidden = name === "run" || name === "sheet" || name === "break";  // the timer needs the room on a phone
   showTextPop(false);
-  backBtn.setAttribute("aria-label", name === "run" && run.i > 0 ? "Previous question" : "Back to home");
+  backBtn.setAttribute("aria-label", name === "run" && canStepBack() ? "Previous question" : "Back to home");
   // One history entry above the start page, so the phone's back gesture stays inside the app.
   if (name !== "home" && !history.state?.n2p) history.pushState({ n2p: true }, "");
 }
+// In a mock test, back stops at the start of the current section.
+const canStepBack = () => run.i > (examLive() ? examRange().from : 0);
 function goBack() {
-  if (screen === "run" && run.i > 0) { run.i--; renderUnit(); }
+  if (screen === "run" && canStepBack()) { run.i--; renderUnit(); }
   else if (screen === "sheet") renderUnit();
   else if (screen === "run" && run.reviewing) renderResults();
   else if (!leaveOk()) setScreen(screen);  // stay; re-adds the history entry a back gesture used up
@@ -405,11 +411,9 @@ function renderHome() {
       <section class="sections">${Object.keys(SECTIONS).map(sectionCard).join("")}</section>
       <article class="section-card">
         <header><span class="jp">模擬試験</span><span class="eyebrow">Mock test</span></header>
-        <p class="note">Laid out like the real ${LEVEL} paper. Change answers as often as you like and hand it in at the end; listening plays each item once.</p>
-        <div class="row">
-          <button class="btn" type="button" data-mock="lang">言語知識・読解 · ${Math.round(suggestedSecs(MOCKS.lang.parts) / 60)} min</button>
-          <button class="btn" type="button" data-mock="listen">聴解 · ${MOCKS.listen.parts.listening} questions</button>
-        </div>
+        <p class="note">Laid out like the real ${LEVEL} paper, each section on its own clock. Change answers as often as you like until you hand the section in; listening plays each item once.</p>
+        <button class="btn" type="button" data-mock="full">Full test · ${SEGMENTS.map((s) => s.min).join(" + ")} min</button>
+        <div class="row">${SEGMENTS.map((s) => `<button class="btn secondary" type="button" data-mock="${s.key}">${s.jp} · ${s.min} min</button>`).join("")}</div>
       </article>
       ${customCard()}
       <nav class="links">
@@ -568,11 +572,14 @@ function wireCard(section) {
 /**
  * A set of questions. Practice marks each answer as you go; an exam (`exam: true`) lets you
  * change answers, hides results until you submit, plays listening once, and has a time limit
- * (`limit`, seconds; 0 = none). `again` starts another set like this one.
+ * (`limit`, seconds; 0 = none). A mock test has `segments` instead: the real paper's sections
+ * ({jp, min, from, to} over unit indexes), each with its own clock and answer sheet, and no going
+ * back to a section once it's handed in. `again` starts another set like this one.
  */
-function startRun(section, list, { exam = false, limit = 0, again } = {}) {
+function startRun(section, list, { exam = false, limit = 0, segments = null, again } = {}) {
   if (!list.length) return;
   run = { section, units: list, i: 0, results: [], start: Date.now(), exam, limit, answers: {}, played: {},
+          segments, seg: 0, segStart: Date.now(),
           again: again || (() => startRun(section, pickUnits(section, homeState.size[section] || SECTIONS[section].sizes[0], homeState.type[section], false))) };
   stopTimer();
   tick = setInterval(updateTimer, 1000);
@@ -620,8 +627,43 @@ function compose(counts) {
 }
 const suggestedSecs = (counts) => Object.keys(PAPER).reduce((s, p) => s + (counts[p] || 0) * PART_SECS[p], 0);
 function startMock(key) {
-  const parts = MOCKS[key].parts;
-  startRun(`mock-${key}`, compose(parts), { exam: true, limit: suggestedSecs(parts), again: () => startMock(key) });
+  const paper = compose(FULL_PAPER);
+  const list = [], segments = [];
+  for (const s of key === "full" ? SEGMENTS : SEGMENTS.filter((x) => x.key === key)) {
+    const part = paper.filter((u) => s.sections.includes(u.section));
+    segments.push({ ...s, from: list.length, to: list.length + part.length });
+    list.push(...part);
+  }
+  startRun(`mock-${key}`, list, { exam: true, segments, again: () => startMock(key) });
+}
+const segment = () => run?.segments?.[run.seg];
+/** The units the exam screens move between: the current section in a mock, else all of them. */
+const examRange = () => segment() || { from: 0, to: run.units.length };
+/** Hand in the current section: the break before the next one, or the results after the last. */
+function endSegment(timeUp) {
+  if (run.seg === run.segments.length - 1) return submitExam(timeUp);
+  const done = segment();
+  run.seg++;
+  run.onBreak = true;
+  const next = segment();
+  player.pause();
+  setScreen("break");
+  setActions(null);
+  window.scrollTo(0, 0);
+  app.innerHTML = `<div class="stack">
+    <h1>${timeUp ? "Time's up" : "Section handed in"}</h1>
+    <p class="muted"><span class="jp-label">${done.jp}</span> is closed; you can't go back to it.</p>
+    <section class="panel"><h2>Next: <span class="jp-label">${next.jp}</span></h2>
+      <p class="muted">${next.min} minutes · ${next.to - next.from} items. The clock starts when you press Start.</p></section>
+  </div>`;
+  updateTimer();
+  setActions(`<button class="btn" type="button" data-start>Start ${next.jp}</button>`).querySelector("[data-start]")
+    .addEventListener("click", () => {
+      run.onBreak = false;
+      run.segStart = Date.now();
+      run.i = next.from;
+      renderUnit();
+    });
 }
 function startCustom() {
   const c = settings().custom;
@@ -633,11 +675,16 @@ function updateTimer() {
   if (!run) return;
   if (run.reviewing) { barRight.innerHTML = `<span>Review ${run.i + 1}/${run.units.length}</span>`; return; }
   if (examLive()) {
-    const spent = (Date.now() - run.start) / 1000;
-    const left = run.limit - spent;
-    if (run.limit && left <= 0) return submitExam(true);
-    const total = run.units.reduce((s, u) => s + qkeys(u).length, 0);
-    barRight.innerHTML = `<span title="Answered">${Object.keys(run.answers).length}/${total} done</span>` + (run.limit
+    const s = segment();
+    if (run.onBreak) { barRight.innerHTML = `<span>Break · ${run.seg}/${run.segments.length} done</span>`; return; }
+    const spent = (Date.now() - (s ? run.segStart : run.start)) / 1000;
+    const limit = s ? s.min * 60 : run.limit;
+    const left = limit - spent;
+    if (limit && left <= 0) return s ? endSegment(true) : submitExam(true);
+    const { from, to } = examRange();
+    const keys = run.units.slice(from, to).flatMap(qkeys);
+    const answered = keys.filter((k) => run.answers[k] !== undefined).length;
+    barRight.innerHTML = `<span title="Answered">${answered}/${keys.length} done</span>` + (limit
       ? `<span class="timer ${left < 300 ? "over" : ""}" title="Time left">${fmt(left)} left</span>`
       : `<span class="timer" title="Time so far">${fmt(spent)}</span>`);
     return;
@@ -680,7 +727,7 @@ function renderUnit() {
 // ---------- exam ----------
 
 function examActions() {
-  const last = run.i === run.units.length - 1;
+  const last = run.i === examRange().to - 1;
   const bar = setActions(`<button class="btn secondary" type="button" data-sheet>Answer sheet</button><button class="btn" type="button" data-next>${last ? "Finish" : "Next"}</button>`);
   bar.querySelector("[data-sheet]").addEventListener("click", renderSheet);
   bar.querySelector("[data-next]").addEventListener("click", () => {
@@ -694,20 +741,22 @@ function renderSheet() {
   player.pause();
   setScreen("sheet");
   window.scrollTo(0, 0);
-  let n = 0;
-  const cells = run.units.map((u, ui) => qkeys(u).map((k) => {
+  let n = 0, open = 0;
+  const s = segment(), { from, to } = examRange();
+  const cells = run.units.slice(from, to).map((u, ui) => qkeys(u).map((k) => {
     const a = run.answers[k];
-    return `<button class="cell ${a === undefined ? "" : "done"}" type="button" data-unit="${ui}"><span>${++n}</span><b>${a === undefined ? "–" : a + 1}</b></button>`;
+    if (a === undefined) open++;
+    return `<button class="cell ${a === undefined ? "" : "done"}" type="button" data-unit="${from + ui}"><span>${++n}</span><b>${a === undefined ? "–" : a + 1}</b></button>`;
   }).join("")).join("");
-  const open = n - Object.keys(run.answers).length;
+  const more = s && run.seg < run.segments.length - 1;
   app.innerHTML = `<div class="stack">
-    <h1>Answer sheet</h1>
+    <h1>Answer sheet</h1>${s ? `<p class="jp-label">${s.jp}</p>` : ""}
     <p class="muted">${n - open} of ${n} answered. Tap a number to go back to that question.</p>
     <div class="sheet">${cells}</div>
     <p class="note" data-confirm hidden></p>
   </div>`;
   app.querySelectorAll("[data-unit]").forEach((b) => b.addEventListener("click", () => { run.i = Number(b.dataset.unit); renderUnit(); }));
-  const bar = setActions(`<button class="btn secondary" type="button" data-resume>Back to questions</button><button class="btn" type="button" data-submit>Submit</button>`);
+  const bar = setActions(`<button class="btn secondary" type="button" data-resume>Back to questions</button><button class="btn" type="button" data-submit>${more ? "Submit section" : "Submit"}</button>`);
   bar.querySelector("[data-resume]").addEventListener("click", renderUnit);
   let warned = false;
   bar.querySelector("[data-submit]").addEventListener("click", () => {
@@ -715,10 +764,11 @@ function renderSheet() {
       warned = true;
       const note = $("[data-confirm]");
       note.hidden = false;
-      note.textContent = `${open} question${open > 1 ? "s are" : " is"} unanswered and will count as wrong. Press Submit again to hand it in.`;
+      note.textContent = `${open} question${open > 1 ? "s are" : " is"} unanswered and will count as wrong. Press Submit again to hand it in${more ? "; you can't come back to this section" : ""}.`;
       return;
     }
-    submitExam(false);
+    if (s) endSegment(false);
+    else submitExam(false);
   });
 }
 
@@ -1076,8 +1126,9 @@ function estimatePanel(est) {
 function sectionLabel(section, short = false) {
   if (SECTIONS[section]) return short ? SECTIONS[section].jp : `${SECTIONS[section].jp} · ${SECTIONS[section].en}`;
   if (section === "custom") return short ? "カスタム" : "カスタム · Custom test";
-  const m = MOCKS[section.replace("mock-", "")];
-  return short ? `模試 ${m?.jp || ""}` : `模擬試験 · ${m?.jp || ""}`;
+  const key = section.replace("mock-", "");
+  const jp = key === "full" ? "通し" : SEGMENTS.find((s) => s.key === key)?.jp || "";
+  return short ? `模試 ${jp}` : `模擬試験 · ${jp}`;
 }
 
 // ---------- progress ----------
